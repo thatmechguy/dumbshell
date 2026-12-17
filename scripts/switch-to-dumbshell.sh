@@ -127,26 +127,27 @@ if [[ -f "$UMBRIEL_CFG" ]]; then
     cp "$UMBRIEL_CFG" "$BACKUP"
     info "Backed up Umbriel config to $BACKUP"
 
-    python3 - "$UMBRIEL_CFG" <<'PYEOF'
+    python3 - "$UMBRIEL_CFG" "$HOME/.local/bin/dumbshell" <<'PYEOF'
 import pathlib, re, sys
 
 p = pathlib.Path(sys.argv[1])
+bin_path = sys.argv[2]
 text = p.read_text()
 
 replacements = [
     ('"noctalia.toml"', '"dms/colors.toml"'),
-    ('"noctalia"', '"dumbshell run"'),
-    ('spawn noctalia msg panel-toggle launcher', 'spawn dumbshell ipc call spotlight toggle'),
-    ('spawn noctalia msg volume-up 1', 'spawn dumbshell ipc call audio increment 5'),
-    ('spawn noctalia msg volume-down 1', 'spawn dumbshell ipc call audio decrement 5'),
-    ('spawn noctalia msg volume-mute', 'spawn dumbshell ipc call audio mute'),
-    ('spawn noctalia msg brightness-up', 'spawn dumbshell ipc call brightness increment 5'),
-    ('spawn noctalia msg brightness-down', 'spawn dumbshell ipc call brightness decrement 5'),
-    ('spawn noctalia msg media toggle', 'spawn dumbshell ipc call mpris playPause'),
-    ('spawn noctalia msg media next', 'spawn dumbshell ipc call mpris next'),
-    ('spawn noctalia msg media previous', 'spawn dumbshell ipc call mpris previous'),
-    ('spawn noctalia msg screenshot-region', 'spawn dumbshell screenshot'),
-    ('spawn noctalia msg screenshot-fullscreen', 'spawn dumbshell screenshot full'),
+    ('"noctalia"', f'"{bin_path} run"'),
+    ('spawn noctalia msg panel-toggle launcher', f'spawn {bin_path} ipc call spotlight toggle'),
+    ('spawn noctalia msg volume-up 1', f'spawn {bin_path} ipc call audio increment 5'),
+    ('spawn noctalia msg volume-down 1', f'spawn {bin_path} ipc call audio decrement 5'),
+    ('spawn noctalia msg volume-mute', f'spawn {bin_path} ipc call audio mute'),
+    ('spawn noctalia msg brightness-up', f"spawn {bin_path} ipc call brightness increment 5 ''"),
+    ('spawn noctalia msg brightness-down', f"spawn {bin_path} ipc call brightness decrement 5 ''"),
+    ('spawn noctalia msg media toggle', f'spawn {bin_path} ipc call mpris playPause'),
+    ('spawn noctalia msg media next', f'spawn {bin_path} ipc call mpris next'),
+    ('spawn noctalia msg media previous', f'spawn {bin_path} ipc call mpris previous'),
+    ('spawn noctalia msg screenshot-region', f'spawn {bin_path} screenshot'),
+    ('spawn noctalia msg screenshot-fullscreen', f'spawn {bin_path} screenshot full'),
 ]
 
 for old, new in replacements:

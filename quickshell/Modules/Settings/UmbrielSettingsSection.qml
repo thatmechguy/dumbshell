@@ -651,6 +651,10 @@ Column {
         }
     }
 
+    UmbrielRulesSection {
+        width: parent.width
+    }
+
     SettingsCard {
         width: parent.width
         tags: ["umbriel", "schema", "all options", "advanced", "config"]
