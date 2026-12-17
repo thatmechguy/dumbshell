@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM=wayland
+export QT_QPA_PLATFORMTHEME=gtk3
+export LC_CTYPE=en_US.UTF-8
+export QS_DISABLE_CRASH_HANDLER=1
+
+exec /usr/bin/umbriel -c /usr/share/dumbshell-greeter/umbriel-greeter.toml -s "/usr/local/bin/dms-greeter-ui"

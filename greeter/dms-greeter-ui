@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+/usr/local/bin/dumbshell qs -p /usr/share/dumbshell-greeter/shell.qml || true
+# Exit the greeter compositor cleanly once Greetd launches the user session
+/usr/bin/umbriel msg session-quit skip-confirmation 2>/dev/null || true
