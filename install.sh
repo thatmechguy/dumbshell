@@ -14,18 +14,79 @@ need_cmd() {
     command -v "$1" >/dev/null 2>&1
 }
 
+SKIP_DEPS=0
+for arg in "$@"; do
+    case "$arg" in
+        --no-deps) SKIP_DEPS=1 ;;
+        -h|--help)
+            echo "Usage: install.sh [--no-deps]"
+            echo "  Installs required dependencies, clones/updates DumbShell, builds with embedded"
+            echo "  QML UI + dux-qt-runtime, and installs ~/.local/bin/dumbshell (symlinked as dms)."
+            exit 0
+            ;;
+    esac
+done
+
+install_dependencies() {
+    if need_cmd pacman; then
+        local required_pkgs=(
+            git go cmake ninja make pkgconf
+            qt6-base qt6-declarative qt6-wayland qt6-shadertools qt6-svg
+            spirv-tools cli11 vulkan-headers wayland wayland-protocols
+            libdrm libxkbcommon libpipewire pam polkit
+        )
+        local optional_pkgs=(
+            matugen adw-gtk3 cava cups-pk-helper gnome-keyring papirus-icon-theme
+        )
+        local to_install=()
+        for pkg in "${required_pkgs[@]}"; do
+            pacman -Q "$pkg" >/dev/null 2>&1 || to_install+=("$pkg")
+        done
+        for pkg in "${optional_pkgs[@]}"; do
+            if ! pacman -Q "$pkg" >/dev/null 2>&1 && pacman -Si "$pkg" >/dev/null 2>&1; then
+                to_install+=("$pkg")
+            fi
+        done
+        if ((${#to_install[@]} > 0)); then
+            info "Installing Arch/CachyOS dependencies: ${to_install[*]}"
+            sudo pacman -S --needed --noconfirm "${to_install[@]}"
+        else
+            info "All Arch/CachyOS dependencies are already installed."
+        fi
+    elif need_cmd dnf; then
+        info "Installing Fedora build & runtime dependencies..."
+        sudo dnf install -y \
+            git golang cmake ninja-build make pkgconf-pkg-config \
+            qt6-qtbase-devel qt6-qtbase-private-devel \
+            qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel \
+            qt6-qtwayland-devel qt6-qtshadertools-devel qt6-qtsvg \
+            spirv-tools cli11-devel vulkan-headers wayland-devel wayland-protocols-devel \
+            libdrm-devel libxkbcommon-devel pipewire-devel pam-devel polkit-devel
+    elif need_cmd apt-get; then
+        info "Installing Debian/Ubuntu build & runtime dependencies..."
+        sudo apt-get update
+        sudo apt-get install -y \
+            git golang-go cmake ninja-build make pkg-config \
+            qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev \
+            qt6-wayland-dev qt6-wayland-private-dev qt6-shadertools-dev libqt6svg6 \
+            spirv-tools libcli11-dev libvulkan-dev libwayland-dev wayland-protocols \
+            libdrm-dev libxkbcommon-dev libpipewire-0.3-dev libpam0g-dev libpolkit-gobject-1-dev
+    else
+        warn "Unsupported package manager; skipping automatic dependency installation."
+    fi
+}
+
+if [[ "$SKIP_DEPS" -eq 0 ]]; then
+    install_dependencies
+fi
+
 missing=()
 for cmd in git go cmake ninja make; do
     need_cmd "$cmd" || missing+=("$cmd")
 done
 
 if ((${#missing[@]} > 0)); then
-    warn "Missing required build tool(s): ${missing[*]}"
-    if need_cmd pacman; then
-        echo "Install on Arch/CachyOS:"
-        echo "  sudo pacman -S --needed git go cmake ninja make qt6-shadertools cli11 vulkan-headers"
-    fi
-    err "Install the missing dependencies and re-run install.sh."
+    err "Still missing required build tool(s): ${missing[*]}. Install them and re-run install.sh."
 fi
 
 mkdir -p "$(dirname "$SRC_DIR")" "$BIN_DIR"
