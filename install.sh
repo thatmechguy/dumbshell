@@ -15,13 +15,16 @@ need_cmd() {
 }
 
 SKIP_DEPS=0
+OVERWRITE_UMBRIEL_CFG=0
 for arg in "$@"; do
     case "$arg" in
         --no-deps) SKIP_DEPS=1 ;;
+        --overwrite-umbriel-config) OVERWRITE_UMBRIEL_CFG=1 ;;
         -h|--help)
-            echo "Usage: install.sh [--no-deps]"
+            echo "Usage: install.sh [--no-deps] [--overwrite-umbriel-config]"
             echo "  Installs required dependencies, clones/updates DumbShell, builds with embedded"
-            echo "  QML UI + dux-qt-runtime, and installs ~/.local/bin/dumbshell (symlinked as dms)."
+            echo "  QML UI + dux-qt-runtime, creates ~/.config/umbriel/config.toml (if missing),"
+            echo "  and installs ~/.local/bin/dumbshell (symlinked as dms)."
             exit 0
             ;;
     esac
@@ -135,6 +138,28 @@ if [[ -f "$SRC_DIR/assets/systemd/dms.service" ]]; then
 fi
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+
+UMBRIEL_DIR="$HOME/.config/umbriel"
+UMBRIEL_CFG="$UMBRIEL_DIR/config.toml"
+mkdir -p "$UMBRIEL_DIR/dms"
+if [[ -f "$SRC_DIR/assets/umbriel/config.toml" ]]; then
+    if [[ ! -f "$UMBRIEL_CFG" || "$OVERWRITE_UMBRIEL_CFG" -eq 1 ]]; then
+        if [[ -f "$UMBRIEL_CFG" ]]; then
+            BAK="${UMBRIEL_CFG}.bak.$(date +%Y%m%d-%H%M%S)"
+            cp "$UMBRIEL_CFG" "$BAK"
+            info "Backed up existing Umbriel config to $BAK"
+        fi
+        info "Creating Umbriel config at $UMBRIEL_CFG..."
+        sed "s|@DUMBSHELL_BIN@|$BIN_DIR/dumbshell|g" "$SRC_DIR/assets/umbriel/config.toml" > "$UMBRIEL_CFG"
+        if need_cmd umbriel; then
+            umbriel config validate -c "$UMBRIEL_CFG" >/dev/null 2>&1 \
+                && info "Validated $UMBRIEL_CFG successfully." \
+                || warn "umbriel config validate reported warnings; check $UMBRIEL_CFG."
+        fi
+    else
+        info "Keeping existing $UMBRIEL_CFG (pass --overwrite-umbriel-config to replace it)."
+    fi
+fi
 
 info "DumbShell installed successfully!"
 echo
