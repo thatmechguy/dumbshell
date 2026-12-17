@@ -8,6 +8,20 @@ A desktop shell for the **Umbriel** Wayland compositor — forked from [Dux Shel
 curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/install.sh | bash
 ```
 
+### Clean Switch from Noctalia / GNOME / Stock DMS
+
+Removes Noctalia GTK CSS & config leftovers, resets GNOME interface/shell overrides, rewires `~/.config/umbriel/config.toml` (with a timestamped backup) to autostart and bind DumbShell, installs DumbShell, and launches it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/scripts/switch-to-dumbshell.sh | bash
+```
+
+Pass `--remove-packages` to also uninstall `noctalia`, `noctalia-greeter`, `dux-shell`, and stock `quickshell` via `pacman`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/scripts/switch-to-dumbshell.sh | bash -s -- --remove-packages
+```
+
 ### Arch / CachyOS Build Dependencies
 
 ```bash
