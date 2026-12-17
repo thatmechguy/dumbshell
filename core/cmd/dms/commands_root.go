@@ -5,9 +5,9 @@ import (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "dms",
-	Short: "dms CLI",
-	Long:  "dms is the Dux Modular Shell management CLI and backend server.",
+	Use:   "dumbshell",
+	Short: "DumbShell CLI (DMS fork for Umbriel)",
+	Long:  "DumbShell (dms) is a DMS-based desktop shell with first-class Umbriel Wayland compositor support.",
 }
 
 func init() {

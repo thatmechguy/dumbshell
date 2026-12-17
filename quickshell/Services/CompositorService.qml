@@ -32,7 +32,7 @@ Singleton {
     readonly property bool genericPowerBackend: compositorDetected && !isNiri && !isHyprland && !isMango && !isSway && !isScroll && !isMiracle && !isLabwc && !isUmbriel
     onGenericPowerBackendChanged: probeOutputPower()
 
-    readonly property bool inOverview: (isHyprland && HyprlandService.inOverview) || (isNiri && NiriService.inOverview) || (isMango && MangoService.inOverview)
+    readonly property bool inOverview: (isHyprland && HyprlandService.inOverview) || (isNiri && NiriService.inOverview) || (isMango && MangoService.inOverview) || (isUmbriel && UmbrielService.inOverview)
 
     function probeOutputPower() {
         outputPowerAvailable = false;
@@ -140,7 +140,7 @@ Singleton {
     readonly property string dmsFloatingRuleId: "dms-floating-windows"
     property bool dmsWindowFloatingActive: false
     readonly property string dmsOpaqueRuleId: "dms-window-opaque"
-    readonly property bool supportsLayoutConfig: isNiri || isHyprland || isMango
+    readonly property bool supportsLayoutConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsAnimationsConfig: isNiri || isHyprland || isMango
     readonly property bool supportsCursorConfig: isNiri || isHyprland || isMango
     readonly property bool supportsDisplayConfig: isNiri || isHyprland || isMango
@@ -163,7 +163,7 @@ Singleton {
         }
     }
     readonly property bool supportsSmartDock: isNiri || isHyprland || isMango
-    readonly property bool supportsNativeOverview: isNiri
+    readonly property bool supportsNativeOverview: isNiri || isUmbriel
     // sway blanks the outputs between the lock request and the lock surface, so the desktop picture would flash back in.
     readonly property bool supportsLockEntrance: !isSway && !isScroll
     readonly property bool supportsUnlockCurtain: isNiri || isSway || isLabwc || (isHyprland && HyprlandService.lockCurtainAnimationExempt)
@@ -2201,6 +2201,8 @@ Singleton {
             return NiriService.inOverview;
         case "mango":
             return MangoService.isOutputInOverview(screenName);
+        case "umbriel":
+            return UmbrielService.inOverview;
         default:
             return false;
         }
@@ -2226,12 +2228,16 @@ Singleton {
             else
                 MangoService.dispatch("toggleoverview");
             return;
+        case "umbriel":
+            UmbrielService.toggleOverview();
+            return;
         }
     }
 
     function workspaceSecondaryAction(record, screenName) {
         switch (compositor) {
         case "niri":
+        case "umbriel":
             toggleOverview(screenName);
             return;
         case "mango":

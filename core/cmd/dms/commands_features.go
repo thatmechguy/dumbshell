@@ -27,10 +27,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var updateYes bool
+
 var updateCmd = &cobra.Command{
 	Use:     "update",
-	Short:   "Update Dux Modular Shell to the latest version",
-	Long:    "Update Dux Modular Shell to the latest version using the appropriate package manager for your distribution",
+	Short:   "Update DumbShell to the latest version",
+	Long:    "Update DumbShell from https://github.com/thatmechguy/dumbshell (or fall back to the distribution package manager)",
 	PreRunE: shellApp.ResolveConfig,
 	Run: func(cmd *cobra.Command, args []string) {
 		runUpdate()
@@ -39,16 +41,166 @@ var updateCmd = &cobra.Command{
 
 var updateCheckCmd = &cobra.Command{
 	Use:   "check",
-	Short: "Check if updates are available for Dux Modular Shell",
+	Short: "Check if updates are available for DumbShell",
 	Long:  "Check for available updates without performing the actual update",
 	Run: func(cmd *cobra.Command, args []string) {
 		runUpdateCheck()
 	},
 }
 
+func init() {
+	updateCmd.Flags().BoolVarP(&updateYes, "yes", "y", false, "Apply update without interactive confirmation")
+}
+
+func findDumbShellSourceDir() string {
+	candidates := []string{}
+	if envDir := strings.TrimSpace(os.Getenv("DUMBSHELL_SRC_DIR")); envDir != "" {
+		candidates = append(candidates, envDir)
+	}
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(homeDir, ".local", "share", "dumbshell", "src"),
+			filepath.Join(homeDir, ".config", "quickshell", "dumbshell"),
+		)
+	}
+	for _, dir := range candidates {
+		if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && info != nil {
+			if _, err := os.Stat(filepath.Join(dir, "Makefile")); err == nil {
+				return dir
+			}
+		}
+	}
+	return ""
+}
+
+func gitTrimmedOutput(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func checkDumbShellSourceUpdate(srcDir string) (localRev, remoteRev, branch string, behind int, err error) {
+	branch, err = gitTrimmedOutput(srcDir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil || branch == "" || branch == "HEAD" {
+		branch = "main"
+	}
+	fetchCmd := exec.Command("git", "-C", srcDir, "fetch", "--quiet", "origin", branch)
+	if fetchErr := fetchCmd.Run(); fetchErr != nil {
+		return "", "", branch, 0, fmt.Errorf("git fetch origin %s failed: %w", branch, fetchErr)
+	}
+	localRev, err = gitTrimmedOutput(srcDir, "rev-parse", "--short=8", "HEAD")
+	if err != nil {
+		return "", "", branch, 0, err
+	}
+	remoteRef := "origin/" + branch
+	remoteRev, err = gitTrimmedOutput(srcDir, "rev-parse", "--short=8", remoteRef)
+	if err != nil {
+		return localRev, "", branch, 0, err
+	}
+	countStr, err := gitTrimmedOutput(srcDir, "rev-list", "--count", "HEAD.."+remoteRef)
+	if err != nil {
+		return localRev, remoteRev, branch, 0, err
+	}
+	fmt.Sscanf(countStr, "%d", &behind)
+	return localRev, remoteRev, branch, behind, nil
+}
+
+func updateDumbShellFromSource(srcDir string) error {
+	fmt.Printf("Checking DumbShell updates in %s...\n", srcDir)
+	localRev, remoteRev, branch, behind, err := checkDumbShellSourceUpdate(srcDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Current commit: %s (%s)\n", localRev, branch)
+	fmt.Printf("Latest commit:  %s (origin/%s)\n", remoteRev, branch)
+	if behind == 0 {
+		fmt.Println("\n✓ DumbShell is already up to date.")
+		return errdefs.ErrNoUpdateNeeded
+	}
+
+	fmt.Printf("\n%d new commit(s) available from origin/%s.\n", behind, branch)
+	if !updateYes && !confirmUpdate() {
+		return errdefs.ErrUpdateCancelled
+	}
+
+	steps := [][]string{
+		{"git", "-C", srcDir, "pull", "--ff-only", "origin", branch},
+		{"git", "-C", srcDir, "submodule", "update", "--init", "--recursive", "--depth", "1"},
+		{"make", "-C", srcDir, "build"},
+	}
+	for _, step := range steps {
+		fmt.Printf("\n==> %s\n", strings.Join(step, " "))
+		c := exec.Command(step[0], step[1:]...)
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		if err := c.Run(); err != nil {
+			return fmt.Errorf("%s failed: %w", strings.Join(step, " "), err)
+		}
+	}
+
+	builtBin := filepath.Join(srcDir, "core", "bin", "dms")
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	binDir := filepath.Join(homeDir, ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		return err
+	}
+	targetBin := filepath.Join(binDir, "dumbshell")
+	tmpBin := targetBin + ".new"
+	srcFile, err := os.Open(builtBin)
+	if err != nil {
+		return fmt.Errorf("open built binary: %w", err)
+	}
+	dstFile, err := os.OpenFile(tmpBin, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		srcFile.Close()
+		return fmt.Errorf("create temp binary: %w", err)
+	}
+	_, copyErr := io.Copy(dstFile, srcFile)
+	srcFile.Close()
+	closeErr := dstFile.Close()
+	if copyErr != nil {
+		os.Remove(tmpBin)
+		return copyErr
+	}
+	if closeErr != nil {
+		os.Remove(tmpBin)
+		return closeErr
+	}
+	if err := os.Rename(tmpBin, targetBin); err != nil {
+		os.Remove(tmpBin)
+		return err
+	}
+
+	dmsLink := filepath.Join(binDir, "dms")
+	_ = os.Remove(dmsLink)
+	_ = os.Symlink(targetBin, dmsLink)
+
+	fmt.Printf("\n✓ DumbShell updated to %s (%s)\n", remoteRev, targetBin)
+	return nil
+}
+
 func runUpdateCheck() {
-	fmt.Println("Checking for Dux Modular Shell updates...")
+	fmt.Println("Checking for DumbShell updates...")
 	fmt.Println()
+
+	if srcDir := findDumbShellSourceDir(); srcDir != "" {
+		localRev, remoteRev, branch, behind, err := checkDumbShellSourceUpdate(srcDir)
+		if err != nil {
+			log.Fatalf("Error checking for DumbShell updates: %v", err)
+		}
+		fmt.Printf("Source:         %s\n", srcDir)
+		fmt.Printf("Current commit: %s (%s)\n", localRev, branch)
+		fmt.Printf("Latest commit:  %s (origin/%s)\n\n", remoteRev, branch)
+		if behind > 0 {
+			fmt.Printf("✓ %d update(s) available! Run 'dms update' or 'dumbshell update' to install.\n", behind)
+		} else {
+			fmt.Println("✓ DumbShell is up to date.")
+		}
+		os.Exit(0)
+	}
 
 	shell := sysupdate.ProbeShell(context.Background(), Version)
 	switch shell.InstallMethod {
@@ -81,6 +233,22 @@ func runUpdateCheck() {
 }
 
 func runUpdate() {
+	if srcDir := findDumbShellSourceDir(); srcDir != "" {
+		if err := updateDumbShellFromSource(srcDir); err != nil {
+			if errors.Is(err, errdefs.ErrUpdateCancelled) {
+				log.Info("Update cancelled.")
+				return
+			}
+			if errors.Is(err, errdefs.ErrNoUpdateNeeded) {
+				return
+			}
+			log.Fatalf("Error updating DumbShell: %v", err)
+		}
+		log.Info("Update complete! Restarting DumbShell...")
+		shellApp.Restart()
+		return
+	}
+
 	osInfo, err := distros.GetOSInfo()
 	if err != nil {
 		log.Fatalf("Error detecting OS: %v", err)

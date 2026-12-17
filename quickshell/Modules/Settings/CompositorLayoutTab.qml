@@ -968,5 +968,13 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
                 }
             }
         }
+
+        SettingsDeferred {
+            when: CompositorService.isUmbriel
+
+            UmbrielSettingsSection {
+                width: parent.width
+            }
+        }
     }
 }

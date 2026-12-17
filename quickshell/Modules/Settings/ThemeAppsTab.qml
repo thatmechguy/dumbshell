@@ -292,6 +292,18 @@ Item {
                 SettingsToggleRow {
                     enabled: SettingsData.runDmsMatugenTemplates
                     tab: "theme"
+                    tags: ["matugen", "umbriel", "template"]
+                    settingKey: "matugenTemplateUmbriel"
+                    text: "Umbriel"
+                    description: root.getTemplateDescription("umbriel", "")
+                    descriptionColor: root.getTemplateDescriptionColor("umbriel")
+                    checked: SettingsData.matugenTemplateUmbriel
+                    onToggled: checked => SettingsData.set("matugenTemplateUmbriel", checked)
+                }
+
+                SettingsToggleRow {
+                    enabled: SettingsData.runDmsMatugenTemplates
+                    tab: "theme"
                     tags: ["matugen", "qt5ct", "template"]
                     settingKey: "matugenTemplateQt5ct"
                     text: "qt5ct"
