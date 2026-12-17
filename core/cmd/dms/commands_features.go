@@ -27,12 +27,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var updateYes bool
+var (
+	updateYes          bool
+	updateSyncUpstream bool
+	updatePushOrigin   bool
+)
+
+const (
+	dumbShellOriginURL   = "https://github.com/thatmechguy/dumbshell.git"
+	dumbShellUpstreamURL = "https://github.com/duxlabs-dev/dux-shell.git"
+)
 
 var updateCmd = &cobra.Command{
 	Use:     "update",
 	Short:   "Update DumbShell to the latest version",
-	Long:    "Update DumbShell from https://github.com/thatmechguy/dumbshell (or fall back to the distribution package manager)",
+	Long:    "Update DumbShell from https://github.com/thatmechguy/dumbshell, optionally merging upstream DMS (duxlabs-dev/dux-shell) updates automatically",
 	PreRunE: shellApp.ResolveConfig,
 	Run: func(cmd *cobra.Command, args []string) {
 		runUpdate()
@@ -42,7 +51,7 @@ var updateCmd = &cobra.Command{
 var updateCheckCmd = &cobra.Command{
 	Use:   "check",
 	Short: "Check if updates are available for DumbShell",
-	Long:  "Check for available updates without performing the actual update",
+	Long:  "Check for available updates from DumbShell origin and upstream DMS without applying them",
 	Run: func(cmd *cobra.Command, args []string) {
 		runUpdateCheck()
 	},
@@ -50,6 +59,8 @@ var updateCheckCmd = &cobra.Command{
 
 func init() {
 	updateCmd.Flags().BoolVarP(&updateYes, "yes", "y", false, "Apply update without interactive confirmation")
+	updateCmd.Flags().BoolVarP(&updateSyncUpstream, "upstream", "u", false, "Also fetch and merge upstream DMS (duxlabs-dev/dux-shell) changes before rebuilding")
+	updateCmd.Flags().BoolVar(&updatePushOrigin, "push", false, "Push merged upstream changes to origin after a successful --upstream sync")
 }
 
 func findDumbShellSourceDir() string {
@@ -105,26 +116,88 @@ func checkDumbShellSourceUpdate(srcDir string) (localRev, remoteRev, branch stri
 	return localRev, remoteRev, branch, behind, nil
 }
 
+func ensureUpstreamRemote(srcDir string) {
+	if _, err := gitTrimmedOutput(srcDir, "remote", "get-url", "upstream"); err != nil {
+		_ = exec.Command("git", "-C", srcDir, "remote", "add", "upstream", dumbShellUpstreamURL).Run()
+	}
+}
+
+func checkUpstreamBehind(srcDir string) (upstreamRev string, behind int, err error) {
+	ensureUpstreamRemote(srcDir)
+	fetchCmd := exec.Command("git", "-C", srcDir, "fetch", "--quiet", "upstream", "master")
+	if fetchErr := fetchCmd.Run(); fetchErr != nil {
+		return "", 0, fmt.Errorf("git fetch upstream master failed: %w", fetchErr)
+	}
+	upstreamRev, err = gitTrimmedOutput(srcDir, "rev-parse", "--short=8", "upstream/master")
+	if err != nil {
+		return "", 0, err
+	}
+	countStr, err := gitTrimmedOutput(srcDir, "rev-list", "--count", "HEAD..upstream/master")
+	if err != nil {
+		return upstreamRev, 0, err
+	}
+	fmt.Sscanf(countStr, "%d", &behind)
+	return upstreamRev, behind, nil
+}
+
 func updateDumbShellFromSource(srcDir string) error {
 	fmt.Printf("Checking DumbShell updates in %s...\n", srcDir)
-	localRev, remoteRev, branch, behind, err := checkDumbShellSourceUpdate(srcDir)
+	localRev, remoteRev, branch, behindOrigin, err := checkDumbShellSourceUpdate(srcDir)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Current commit: %s (%s)\n", localRev, branch)
-	fmt.Printf("Latest commit:  %s (origin/%s)\n", remoteRev, branch)
-	if behind == 0 {
+	fmt.Printf("Current commit:  %s (%s)\n", localRev, branch)
+	fmt.Printf("Origin commit:   %s (origin/%s, %d behind)\n", remoteRev, branch, behindOrigin)
+
+	behindUpstream := 0
+	upstreamRev := ""
+	if updateSyncUpstream {
+		uRev, uBehind, uErr := checkUpstreamBehind(srcDir)
+		if uErr != nil {
+			return uErr
+		}
+		upstreamRev = uRev
+		behindUpstream = uBehind
+		fmt.Printf("Upstream DMS:    %s (upstream/master, %d behind)\n", upstreamRev, behindUpstream)
+	}
+
+	if behindOrigin == 0 && behindUpstream == 0 {
 		fmt.Println("\n✓ DumbShell is already up to date.")
 		return errdefs.ErrNoUpdateNeeded
 	}
 
-	fmt.Printf("\n%d new commit(s) available from origin/%s.\n", behind, branch)
+	if behindOrigin > 0 {
+		fmt.Printf("\n%d new commit(s) available from origin/%s.\n", behindOrigin, branch)
+	}
+	if behindUpstream > 0 {
+		fmt.Printf("%d new commit(s) available from upstream DMS (upstream/master).\n", behindUpstream)
+	}
 	if !updateYes && !confirmUpdate() {
 		return errdefs.ErrUpdateCancelled
 	}
 
+	if behindOrigin > 0 {
+		fmt.Printf("\n==> git -C %s pull --ff-only origin %s\n", srcDir, branch)
+		c := exec.Command("git", "-C", srcDir, "pull", "--ff-only", "origin", branch)
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		if err := c.Run(); err != nil {
+			return fmt.Errorf("git pull --ff-only origin %s failed: %w", branch, err)
+		}
+	}
+
+	if updateSyncUpstream && behindUpstream > 0 {
+		fmt.Printf("\n==> git -C %s merge --no-edit upstream/master\n", srcDir)
+		c := exec.Command("git", "-C", srcDir, "merge", "--no-edit", "upstream/master")
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		if err := c.Run(); err != nil {
+			_ = exec.Command("git", "-C", srcDir, "merge", "--abort").Run()
+			return fmt.Errorf("upstream merge had conflicts and was cleanly aborted; resolve manually in %s: %w", srcDir, err)
+		}
+	}
+
 	steps := [][]string{
-		{"git", "-C", srcDir, "pull", "--ff-only", "origin", branch},
 		{"git", "-C", srcDir, "submodule", "update", "--init", "--recursive", "--depth", "1"},
 		{"make", "-C", srcDir, "build"},
 	}
@@ -135,6 +208,16 @@ func updateDumbShellFromSource(srcDir string) error {
 		c.Stderr = os.Stderr
 		if err := c.Run(); err != nil {
 			return fmt.Errorf("%s failed: %w", strings.Join(step, " "), err)
+		}
+	}
+
+	if updateSyncUpstream && updatePushOrigin && behindUpstream > 0 {
+		fmt.Printf("\n==> git -C %s push origin %s\n", srcDir, branch)
+		c := exec.Command("git", "-C", srcDir, "push", "origin", branch)
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		if err := c.Run(); err != nil {
+			fmt.Printf("Warning: failed to push merged commit to origin: %v\n", err)
 		}
 	}
 
@@ -178,7 +261,11 @@ func updateDumbShellFromSource(srcDir string) error {
 	_ = os.Remove(dmsLink)
 	_ = os.Symlink(targetBin, dmsLink)
 
-	fmt.Printf("\n✓ DumbShell updated to %s (%s)\n", remoteRev, targetBin)
+	newRev, _ := gitTrimmedOutput(srcDir, "rev-parse", "--short=8", "HEAD")
+	if newRev == "" {
+		newRev = remoteRev
+	}
+	fmt.Printf("\n✓ DumbShell updated to %s (%s)\n", newRev, targetBin)
 	return nil
 }
 
@@ -187,17 +274,27 @@ func runUpdateCheck() {
 	fmt.Println()
 
 	if srcDir := findDumbShellSourceDir(); srcDir != "" {
-		localRev, remoteRev, branch, behind, err := checkDumbShellSourceUpdate(srcDir)
+		localRev, remoteRev, branch, behindOrigin, err := checkDumbShellSourceUpdate(srcDir)
 		if err != nil {
 			log.Fatalf("Error checking for DumbShell updates: %v", err)
 		}
-		fmt.Printf("Source:         %s\n", srcDir)
-		fmt.Printf("Current commit: %s (%s)\n", localRev, branch)
-		fmt.Printf("Latest commit:  %s (origin/%s)\n\n", remoteRev, branch)
-		if behind > 0 {
-			fmt.Printf("✓ %d update(s) available! Run 'dms update' or 'dumbshell update' to install.\n", behind)
+		fmt.Printf("Source:          %s\n", srcDir)
+		fmt.Printf("Current commit:  %s (%s)\n", localRev, branch)
+		fmt.Printf("Origin commit:   %s (origin/%s, %d behind)\n", remoteRev, branch, behindOrigin)
+
+		upstreamRev, behindUpstream, uErr := checkUpstreamBehind(srcDir)
+		if uErr == nil {
+			fmt.Printf("Upstream DMS:    %s (upstream/master, %d behind)\n", upstreamRev, behindUpstream)
+		}
+		fmt.Println()
+
+		if behindOrigin > 0 {
+			fmt.Printf("✓ %d DumbShell update(s) available! Run 'dms update' or 'dumbshell update'.\n", behindOrigin)
 		} else {
-			fmt.Println("✓ DumbShell is up to date.")
+			fmt.Println("✓ DumbShell origin is up to date.")
+		}
+		if uErr == nil && behindUpstream > 0 {
+			fmt.Printf("✓ %d upstream DMS commit(s) available! Run 'dms update --upstream' to merge & rebuild.\n", behindUpstream)
 		}
 		os.Exit(0)
 	}

@@ -22,14 +22,21 @@ dumbshell run
 # or
 dms run
 
-# Check for updates
+# Check for DumbShell + upstream DMS updates
 dms update check
 
 # Auto-update DumbShell from github.com/thatmechguy/dumbshell and restart
 dms update
 # Non-interactive:
 dms update -y
+
+# Merge latest upstream DMS (duxlabs-dev/dux-shell) directly, rebuild, and restart
+dms update --upstream -y
+# Optionally also push the merged commit to your origin fork:
+dms update --upstream --push -y
 ```
+
+You can also trigger **Check Updates**, **Update DumbShell**, and **Sync Upstream DMS** directly from the **Umbriel Settings** panel inside the shell UI.
 
 ## Umbriel Features
 

@@ -38,7 +38,11 @@ if [[ -d "$SRC_DIR/.git" ]]; then
     git -C "$SRC_DIR" submodule update --init --recursive --depth 1
 else
     info "Cloning DumbShell ($REPO_URL) into $SRC_DIR..."
-    git clone --depth 1 --branch "$BRANCH" --recurse-submodules --shallow-submodules "$REPO_URL" "$SRC_DIR"
+    git clone --branch "$BRANCH" --recurse-submodules --shallow-submodules "$REPO_URL" "$SRC_DIR"
+fi
+
+if ! git -C "$SRC_DIR" remote get-url upstream >/dev/null 2>&1; then
+    git -C "$SRC_DIR" remote add upstream https://github.com/duxlabs-dev/dux-shell.git
 fi
 
 info "Building DumbShell (with embedded QML UI and dux-qt-runtime)..."

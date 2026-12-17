@@ -37,6 +37,24 @@ Column {
     property string customKey: ""
     property string customValue: ""
     property string statusMessage: ""
+    property string updateStatus: ""
+    property bool updateRunning: false
+
+    function runDumbShellUpdate(args, startMsg) {
+        if (updateRunning)
+            return;
+        updateRunning = true;
+        updateStatus = startMsg;
+        Proc.runCommand("dumbshell-update", [Proc.dmsBin, "update", ...args], (output, exitCode) => {
+            updateRunning = false;
+            const trimmed = output.trim();
+            updateStatus = trimmed || (exitCode === 0 ? I18n.tr("Completed successfully.") : I18n.tr("Exited with code %1").arg(exitCode));
+            if (exitCode === 0)
+                ToastService.showInfo(I18n.tr("DumbShell"), I18n.tr("Update command finished"));
+            else
+                ToastService.showError(I18n.tr("DumbShell"), I18n.tr("Update failed (exit %1)").arg(exitCode));
+        }, 0, 300000);
+    }
 
     readonly property var layoutModes: ["scrolling", "dwindle", "master", "stacking"]
     readonly property var scrollingCenters: ["never", "always", "on_overflow"]
@@ -264,6 +282,59 @@ Column {
                     });
                 }
             }
+        }
+    }
+
+    SettingsCard {
+        width: parent.width
+        tags: ["dumbshell", "dms", "update", "upstream", "sync", "upgrade"]
+        title: I18n.tr("DumbShell Updates & Upstream Sync")
+        settingKey: "dumbShellUpdates"
+        iconName: "system_update_alt"
+
+        Grid {
+            width: parent.width
+            columns: 3
+            columnSpacing: Theme.spacingS
+            rowSpacing: Theme.spacingS
+
+            readonly property real tileWidth: Math.max(90, (width - columnSpacing * (columns - 1)) / columns)
+
+            SettingsActionTile {
+                width: parent.tileWidth
+                height: 72
+                enabled: !root.updateRunning
+                iconName: "manage_search"
+                text: I18n.tr("Check Updates")
+                onActivated: root.runDumbShellUpdate(["check"], I18n.tr("Checking DumbShell & upstream DMS..."))
+            }
+
+            SettingsActionTile {
+                width: parent.tileWidth
+                height: 72
+                enabled: !root.updateRunning
+                iconName: "download"
+                text: I18n.tr("Update DumbShell")
+                onActivated: root.runDumbShellUpdate(["-y"], I18n.tr("Updating DumbShell from origin/main..."))
+            }
+
+            SettingsActionTile {
+                width: parent.tileWidth
+                height: 72
+                enabled: !root.updateRunning
+                iconName: "sync"
+                text: I18n.tr("Sync Upstream DMS")
+                onActivated: root.runDumbShellUpdate(["--upstream", "-y"], I18n.tr("Fetching & merging upstream DMS (dux-shell)..."))
+            }
+        }
+
+        StyledText {
+            visible: root.updateStatus !== ""
+            width: parent.width
+            text: root.updateStatus
+            font.pixelSize: Theme.fontSizeSmall
+            color: root.updateRunning ? Theme.primary : Theme.surfaceVariantText
+            wrapMode: Text.WordWrap
         }
     }
 
