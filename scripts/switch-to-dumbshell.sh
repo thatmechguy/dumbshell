@@ -148,6 +148,9 @@ replacements = [
     ('spawn noctalia msg media previous', f'spawn {bin_path} ipc call mpris previous'),
     ('spawn noctalia msg screenshot-region', f'spawn {bin_path} screenshot'),
     ('spawn noctalia msg screenshot-fullscreen', f'spawn {bin_path} screenshot full'),
+    ('spawn noctalia msg power-cycle', f'spawn {bin_path} ipc call powermenu toggle'),
+    ('match.app_id = "^dev\\\\.noctalia\\\\.Noctalia$"', 'match.app_id = "^dev\\\\.duxlabs\\\\.shell$"'),
+    ('match.namespace = "^noctalia-(bar-[^\\"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^\\"]*)$"', 'match.namespace = "^(dms:|quickshell).*"'),
 ]
 
 for old, new in replacements:
@@ -168,9 +171,53 @@ PYEOF
     fi
 fi
 
-# 7. Start DumbShell in the background
+# 6b. Ensure Qt6 uses gtk3 platform theme (avoids qt6ct ABI mismatch) and wire Firefox Matugen CSS
+mkdir -p "$HOME/.config/environment.d"
+printf 'QT_QPA_PLATFORMTHEME=gtk3\n' > "$HOME/.config/environment.d/qt.conf"
+
+for ff_root in "$HOME/.config/mozilla/firefox" "$HOME/.mozilla/firefox"; do
+    [[ -d "$ff_root" ]] || continue
+    for prof in "$ff_root"/*.default-release "$ff_root"/*.default; do
+        [[ -d "$prof" ]] || continue
+        mkdir -p "$prof/chrome"
+        ln -sfn "$HOME/.config/dms/firefox.css" "$prof/chrome/dms-colors.css"
+        if [[ ! -f "$prof/chrome/userChrome.css" ]]; then
+            cat > "$prof/chrome/userChrome.css" <<'FFEOF'
+@import url("dms-colors.css");
+:root {
+  --lwt-accent-color: var(--md-sys-color-surface-container-lowest) !important;
+  --lwt-text-color: var(--md-sys-color-on-surface) !important;
+  --toolbar-bgcolor: var(--md-sys-color-surface-container) !important;
+  --toolbar-color: var(--md-sys-color-on-surface) !important;
+  --toolbar-field-background-color: var(--md-sys-color-surface-container-high) !important;
+  --toolbar-field-color: var(--md-sys-color-on-surface) !important;
+  --toolbar-field-focus-border-color: var(--md-sys-color-primary) !important;
+  --tab-selected-bgcolor: var(--md-sys-color-surface-container-high) !important;
+  --tab-selected-textcolor: var(--md-sys-color-on-surface) !important;
+  --arrowpanel-background: var(--md-sys-color-surface-container) !important;
+  --arrowpanel-color: var(--md-sys-color-on-surface) !important;
+  --sidebar-background-color: var(--md-sys-color-surface-container-low) !important;
+  --sidebar-text-color: var(--md-sys-color-on-surface) !important;
+}
+FFEOF
+        fi
+        for pref in \
+            'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);' \
+            'user_pref("svg.context-properties.content.enabled", true);' \
+            'user_pref("userChrome.theme-material", true);'; do
+            grep -Fq "$pref" "$prof/user.js" 2>/dev/null || echo "$pref" >> "$prof/user.js"
+        done
+    done
+done
+
+# 7. Start DumbShell via systemd user service (or fallback to daemon)
 info "Starting DumbShell..."
-nohup "$HOME/.local/bin/dumbshell" run -d >/dev/null 2>&1 &
+if systemctl --user is-active graphical-session.target >/dev/null 2>&1 && [[ -f "$HOME/.config/systemd/user/dms.service" ]]; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now dms.service
+else
+    nohup "$HOME/.local/bin/dumbshell" run -d >/dev/null 2>&1 &
+fi
 
 info "Done! DumbShell is now your default shell on Umbriel."
 echo "  Update anytime:  dms update        (or: dms update --upstream)"

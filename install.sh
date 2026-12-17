@@ -55,6 +55,26 @@ info "Installing binaries to $BIN_DIR..."
 install -m 755 "$SRC_DIR/core/bin/dms" "$BIN_DIR/dumbshell"
 ln -sfn "$BIN_DIR/dumbshell" "$BIN_DIR/dms"
 
+info "Installing desktop entries, icon, and systemd user service..."
+mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps" "$HOME/.config/systemd/user"
+for desk in dev.duxlabs.shell.desktop dev.duxlabs.shell.notepad.desktop dms-open.desktop; do
+    if [[ -f "$SRC_DIR/assets/$desk" ]]; then
+        sed -e "s|/usr/bin/dms|$BIN_DIR/dumbshell|g" -e "s|Exec=dms |Exec=$BIN_DIR/dumbshell |g" \
+            "$SRC_DIR/assets/$desk" > "$HOME/.local/share/applications/$desk"
+    fi
+done
+if [[ -f "$SRC_DIR/assets/dev.duxlabs.shell.svg" ]]; then
+    install -m 644 "$SRC_DIR/assets/dev.duxlabs.shell.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/dev.duxlabs.shell.svg"
+fi
+if [[ -f "$SRC_DIR/assets/systemd/dms.service" ]]; then
+    sed -e "s|Description=Dux Modular Shell (DMS)|Description=DumbShell (DMS for Umbriel)|" \
+        -e "s|Environment=QS_DISABLE_CRASH_HANDLER=1|Environment=QS_DISABLE_CRASH_HANDLER=1\nEnvironment=LC_CTYPE=en_US.UTF-8\nEnvironment=QT_QPA_PLATFORMTHEME=gtk3\nEnvironment=PATH=$BIN_DIR:/usr/local/bin:/usr/bin:/bin|" \
+        -e "s|ExecStart=/usr/bin/dms run --session|ExecStart=$BIN_DIR/dumbshell run --session|" \
+        "$SRC_DIR/assets/systemd/dms.service" > "$HOME/.config/systemd/user/dms.service"
+fi
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+
 info "DumbShell installed successfully!"
 echo
 echo "  Binary:   $BIN_DIR/dumbshell (symlinked as $BIN_DIR/dms)"

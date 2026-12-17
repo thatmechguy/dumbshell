@@ -55,11 +55,16 @@ You can also trigger **Check Updates**, **Update DumbShell**, and **Sync Upstrea
 ## Umbriel Features
 
 - **Full Umbriel IPC (`UmbrielService.qml` & `CompositorService.qml`)**: Subscribes to `workspaces`, `windows`, `overview`, `keyboard_layout`, `submap`, and `outputs`; supports native overview toggle, layout switching, config reload, and live `umbriel config set/get/unset`.
-- **Native Umbriel Settings UI (`UmbrielSettingsSection.qml`)**:
+- **Native Umbriel Settings UI (`UmbrielSettingsSection.qml` & `UmbrielRulesSection.qml`)**:
   - One-click presets (`DMS Glass`, `Noctalia Soft`, `Sharp Tiling`, `Gaming / Zero FX`)
   - Live controls for `layout.*`, `appearance.*` (corner radius, borders, shadows, `umbrielfx` blur), `animation.*`, and `input.*`
+  - Managed **Keybinds (`[keybinds]`)**, **Workspace Rules (`[[workspace]]`)**, and **Layer Rules (`[[layer_rule]]`)** editor (`~/.config/umbriel/dms/rules.toml`) with automatic `umbriel config validate` and live reload
   - Searchable **All-674-Options** live schema browser backed by `umbriel config schema --json`
-- **Dynamic Umbriel Color Theming**: Matugen template generating `~/.config/umbriel/dms/colors.toml` (include it from `~/.config/umbriel/config.toml`).
+- **Noctalia Official & Community Matugen Templates**:
+  - Browse, sync, and toggle 20 official + 193 community Noctalia Matugen templates in **Settings → Theme → App Theming** or via `dms matugen noctalia sync|list|enable|disable`
+- **Custom Graphical Greeter (`greeter/`)**:
+  - Fullscreen Wayland `greetd` greeter powered by `dumbshell qs` + `Quickshell.Services.Greetd` + Umbriel with synced Matugen colors and wallpaper (`greeter/install-greeter.sh`)
+- **Dynamic Umbriel & Firefox Color Theming**: Matugen template generating `~/.config/umbriel/dms/colors.toml` plus automatic Firefox `userChrome.css` theming.
 
 ## Credits
 
