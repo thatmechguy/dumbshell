@@ -16,10 +16,10 @@ Removes Noctalia GTK CSS & config leftovers, resets GNOME interface/shell overri
 curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/scripts/switch-to-dumbshell.sh | bash
 ```
 
-Pass `--remove-packages` to also uninstall `noctalia`, `noctalia-greeter`, `dux-shell`, and stock `quickshell` via `pacman`:
+Pass `--all` to also uninstall Noctalia, stock DMS/Quickshell, and GNOME desktop shell/session packages via `pacman`, and configure `greetd` + `tuigreet` to launch Umbriel by default:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/scripts/switch-to-dumbshell.sh | bash -s -- --remove-packages
+curl -fsSL https://raw.githubusercontent.com/thatmechguy/dumbshell/main/scripts/switch-to-dumbshell.sh | bash -s -- --all
 ```
 
 ### Arch / CachyOS Build Dependencies

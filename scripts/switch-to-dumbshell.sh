@@ -2,18 +2,35 @@
 set -euo pipefail
 
 REMOVE_PACKAGES=0
+REMOVE_GNOME=0
+SETUP_GREETER=0
 for arg in "$@"; do
     case "$arg" in
         --remove-packages) REMOVE_PACKAGES=1 ;;
+        --remove-gnome)    REMOVE_GNOME=1 ;;
+        --setup-greeter)   SETUP_GREETER=1 ;;
+        --all)
+            REMOVE_PACKAGES=1
+            REMOVE_GNOME=1
+            SETUP_GREETER=1
+            ;;
         -h|--help)
-            echo "Usage: switch-to-dumbshell.sh [--remove-packages]"
+            echo "Usage: switch-to-dumbshell.sh [--all] [--remove-packages] [--remove-gnome] [--setup-greeter]"
             echo "  Cleans up Noctalia/GNOME theme & autostart leftovers, installs DumbShell,"
             echo "  rewires ~/.config/umbriel/config.toml for DumbShell, and sets it as default."
-            echo "  --remove-packages  Also remove noctalia and system dux-shell via pacman."
+            echo "  --remove-packages  Remove noctalia, noctalia-greeter, system dux-shell, and stock quickshell."
+            echo "  --remove-gnome     Remove GNOME shell/session desktop packages (keeps GTK portals/libs)."
+            echo "  --setup-greeter    Configure greetd + tuigreet to launch Umbriel by default."
+            echo "  --all              Enable --remove-packages, --remove-gnome, and --setup-greeter."
             exit 0
             ;;
     esac
 done
+
+# If removing noctalia-greeter, automatically configure greetd so login is never left broken.
+if [[ "$REMOVE_PACKAGES" -eq 1 ]]; then
+    SETUP_GREETER=1
+fi
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
@@ -48,16 +65,48 @@ if command -v gsettings >/dev/null 2>&1; then
     done
 fi
 
-# 4. Optionally uninstall conflicting packages (keeps xdg-desktop-portal-gnome & gnome utilities intact)
-if [[ "$REMOVE_PACKAGES" -eq 1 ]] && command -v pacman >/dev/null 2>&1; then
+# 4. Optionally uninstall Noctalia / stock DMS / GNOME shell packages
+if command -v pacman >/dev/null 2>&1; then
     to_remove=()
-    for pkg in noctalia noctalia-greeter dux-shell quickshell; do
-        pacman -Q "$pkg" >/dev/null 2>&1 && to_remove+=("$pkg")
-    done
-    if ((${#to_remove[@]} > 0)); then
-        info "Removing old shell packages: ${to_remove[*]}"
-        sudo pacman -Rns --noconfirm "${to_remove[@]}" || warn "Could not remove some packages; continuing."
+    if [[ "$REMOVE_PACKAGES" -eq 1 ]]; then
+        for pkg in noctalia noctalia-greeter dux-shell quickshell; do
+            pacman -Q "$pkg" >/dev/null 2>&1 && to_remove+=("$pkg")
+        done
     fi
+    if [[ "$REMOVE_GNOME" -eq 1 ]]; then
+        for pkg in gdm gnome-shell gnome-session gnome-control-center gnome-tweaks gnome-settings-daemon gnome-keybindings gnome-color-manager; do
+            pacman -Q "$pkg" >/dev/null 2>&1 && to_remove+=("$pkg")
+        done
+    fi
+    if ((${#to_remove[@]} > 0)); then
+        info "Removing old shell/GNOME packages: ${to_remove[*]}"
+        sudo pacman -Rns --noconfirm "${to_remove[@]}" || warn "Some packages could not be removed automatically (dependency check); continuing."
+    fi
+fi
+
+# 4b. Configure greetd + tuigreet for Umbriel (so removing noctalia-greeter/gdm leaves a working login screen)
+if [[ "$SETUP_GREETER" -eq 1 ]]; then
+    if command -v pacman >/dev/null 2>&1; then
+        info "Installing greetd and greetd-tuigreet..."
+        sudo pacman -S --needed --noconfirm greetd greetd-tuigreet
+    fi
+    if [[ -f /etc/greetd/config.toml ]]; then
+        GREETD_BAK="/etc/greetd/config.toml.bak.$(date +%Y%m%d-%H%M%S)"
+        sudo cp /etc/greetd/config.toml "$GREETD_BAK"
+        info "Backed up /etc/greetd/config.toml to $GREETD_BAK"
+    fi
+    info "Writing /etc/greetd/config.toml (tuigreet -> Umbriel)..."
+    sudo mkdir -p /etc/greetd
+    sudo tee /etc/greetd/config.toml >/dev/null <<'GREETDEOF'
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --remember-user-session --asterisks --sessions /usr/share/wayland-sessions --cmd umbriel"
+user = "greeter"
+GREETDEOF
+    sudo systemctl disable gdm.service sddm.service lightdm.service 2>/dev/null || true
+    sudo systemctl enable greetd.service
 fi
 
 # 5. Install or update DumbShell from github.com/thatmechguy/dumbshell
