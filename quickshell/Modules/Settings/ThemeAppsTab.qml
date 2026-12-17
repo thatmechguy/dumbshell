@@ -645,6 +645,10 @@ Item {
                     onToggled: checked => SettingsData.set("matugenTemplateZed", checked)
                 }
             }
+
+            NoctaliaTemplatesCard {
+                width: parent.width
+            }
         }
     }
 }
