@@ -30,7 +30,23 @@ done
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*"; }
 
-# 1. Stop and disable DumbShell service & processes
+# 1. Disable any active Noctalia Matugen drop-in templates (runs their undo hooks & removes generated color files)
+if [[ -d "$HOME/.config/matugen/dms/configs" ]]; then
+    info "Cleaning generated color files from Noctalia Matugen drop-ins..."
+    python3 - <<'PYEOF'
+import os, pathlib, re, subprocess
+
+cfg_dir = pathlib.Path.home() / ".config/matugen/dms/configs"
+for toml in cfg_dir.glob("*.toml"):
+    txt = toml.read_text(errors="ignore")
+    for m in re.finditer(r'output_path\s*=\s*["\']([^"\']+)["\']', txt):
+        out = pathlib.Path(os.path.expanduser(m.group(1)))
+        if out.is_file() or out.is_symlink():
+            out.unlink(missing_ok=True)
+PYEOF
+fi
+
+# 2. Stop and disable DumbShell service & processes
 info "Stopping DumbShell service and processes..."
 systemctl --user disable --now dms.service 2>/dev/null || true
 rm -f "$HOME/.config/systemd/user/dms.service"
@@ -38,13 +54,77 @@ systemctl --user daemon-reload 2>/dev/null || true
 pkill -x dumbshell 2>/dev/null || true
 pkill -x dms 2>/dev/null || true
 
-# 2. Remove user binaries, source checkout, and Noctalia template cache
+# 3. Remove user binaries, source checkout, and Noctalia template cache
 info "Removing DumbShell binaries and data..."
 rm -f "$HOME/.local/bin/dumbshell"
 if [[ -L "$HOME/.local/bin/dms" ]]; then
     rm -f "$HOME/.local/bin/dms"
 fi
 rm -rf "$HOME/.local/share/dumbshell" "$HOME/.cache/dms" "$HOME/.config/matugen/dms"
+
+# 3b. Remove all DMS / Matugen generated color files across GTK, Qt, terminals, editors, and apps
+info "Removing generated DMS/Matugen color files everywhere..."
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+# GTK 3 & GTK 4
+for gtkdir in "$CFG/gtk-3.0" "$CFG/gtk-4.0"; do
+    rm -f "$gtkdir/dank-colors.css"
+    if [[ -f "$gtkdir/gtk.css" ]]; then
+        sed -i '/dank-colors\.css/d' "$gtkdir/gtk.css"
+        [[ -s "$gtkdir/gtk.css" ]] || rm -f "$gtkdir/gtk.css"
+    fi
+done
+
+# Qt5ct / Qt6ct / KDE KColorScheme
+rm -f \
+    "$CFG/qt5ct/colors/matugen.conf" \
+    "$CFG/qt6ct/colors/matugen.conf" \
+    "$DATA/color-schemes/DankMatugen.colors" \
+    "$DATA/color-schemes/DankMatugenLight.colors" \
+    "$DATA/color-schemes/DankMatugenDark.colors"
+for qtconf in "$CFG/qt5ct/qt5ct.conf" "$CFG/qt6ct/qt6ct.conf"; do
+    if [[ -f "$qtconf" ]] && grep -qE 'DankMatugen|colors/matugen\.conf' "$qtconf"; then
+        sed -i '/DankMatugen/d; /colors\/matugen\.conf/d; s/^custom_palette=true$/custom_palette=false/' "$qtconf"
+    fi
+done
+
+# Terminals (Ghostty, Kitty, Alacritty, Foot, WezTerm)
+rm -f \
+    "$CFG/ghostty/themes/dankcolors" \
+    "$CFG/kitty/dank-theme.conf" \
+    "$CFG/kitty/dank-tabs.conf" \
+    "$CFG/alacritty/dank-theme.toml" \
+    "$CFG/foot/dank-colors.ini" \
+    "$CFG/wezterm/colors/dank-theme.toml"
+if [[ -f "$CFG/ghostty/config" ]]; then
+    sed -i '/^theme = dankcolors$/d' "$CFG/ghostty/config"
+fi
+
+# Compositors, editors, Discord clients, Fcitx5, Pywalfox, dgop, browsers
+rm -rf \
+    "$CFG/umbriel/dms" \
+    "$CFG/niri/dms" \
+    "$CFG/hypr/dms" \
+    "$CFG/mango/dms" \
+    "$DATA/fcitx5/themes/dms"
+rm -f \
+    "$CFG/dms/firefox.css" \
+    "$CFG/dms/zen.css" \
+    "$CFG/nvim/colors/dms.lua" \
+    "$CFG/nvim/lua/lualine/themes/dms.lua" \
+    "$CFG/zed/themes/dank-zed-theme.json" \
+    "$CFG/emacs/themes/dank-emacs-theme.el" \
+    "$HOME/.emacs.d/themes/dank-emacs-theme.el" \
+    "$CFG/vesktop/themes/dank-discord.css" \
+    "$CFG/Vencord/themes/dank-discord.css" \
+    "$CFG/Equicord/themes/dank-discord.css" \
+    "$CFG/BetterDiscord/themes/dank-discord.theme.css" \
+    "$CFG/equibop/themes/dank-discord.css" \
+    "$CFG/dgop/colors.json" \
+    "$CACHE/wal/dank-pywalfox.json"
+find "$HOME/.var/app" -maxdepth 5 -name 'dank-discord*.css' -delete 2>/dev/null || true
 
 # 3. Remove desktop entries and icon
 info "Removing DumbShell desktop entries and icons..."
@@ -94,12 +174,8 @@ fi
 
 # 7. Optional full config purge
 if [[ "$PURGE_CONFIG" -eq 1 ]]; then
-    info "Purging DMS config, state, and Ghostty dankcolors..."
+    info "Purging DMS config and state..."
     rm -rf "$HOME/.config/dms" "$HOME/.local/state/dms"
-    rm -f "$HOME/.config/ghostty/themes/dankcolors"
-    if [[ -f "$HOME/.config/ghostty/config" ]]; then
-        sed -i '/^theme = dankcolors$/d' "$HOME/.config/ghostty/config"
-    fi
 fi
 
 # 8. Optional system-wide greeter removal
