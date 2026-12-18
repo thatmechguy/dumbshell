@@ -60,6 +60,7 @@ rm -f "$HOME/.local/bin/dumbshell"
 if [[ -L "$HOME/.local/bin/dms" ]]; then
     rm -f "$HOME/.local/bin/dms"
 fi
+chmod -R u+w "$HOME/.cache/dms" "$HOME/.local/share/dumbshell" 2>/dev/null || true
 rm -rf "$HOME/.local/share/dumbshell" "$HOME/.cache/dms" "$HOME/.config/matugen/dms"
 
 # 3b. Remove all DMS / Matugen generated color files across GTK, Qt, terminals, editors, and apps
